@@ -52,7 +52,9 @@ public final class AutoSelectService extends AccessibilityService {
         boolean pickVault = p.getBoolean("pick_vault", true);
         boolean pickChat = p.getBoolean("pick_chat", true);
         boolean tempActive = isTempUnlockActive(p);
-        boolean autoUnlock = tempActive || p.getBoolean("auto_unlock", false);
+        boolean freeUnlock = p.getBoolean("auto_unlock", false);
+        boolean ipUnlock = p.getBoolean("match_pub_ip", false);
+        boolean autoUnlock = tempActive || freeUnlock || ipUnlock;
         if (!pickVault && !pickChat && !autoUnlock) return;
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -97,7 +99,9 @@ public final class AutoSelectService extends AccessibilityService {
         boolean pickVault = p.getBoolean("pick_vault", true);
         boolean pickChat = p.getBoolean("pick_chat", true);
         boolean tempActive = isTempUnlockActive(p);
-        boolean autoUnlock = tempActive || p.getBoolean("auto_unlock", false);
+        boolean freeUnlock = p.getBoolean("auto_unlock", false);
+        boolean ipUnlock = p.getBoolean("match_pub_ip", false);
+        boolean autoUnlock = tempActive || freeUnlock || ipUnlock;
         if (!pickVault && !pickChat && !autoUnlock) return;
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -148,27 +152,26 @@ public final class AutoSelectService extends AccessibilityService {
             }
 
             if (autoUnlock && unlockBtn != null) {
-                boolean matchPubIp = !tempActive && p.getBoolean("match_pub_ip", true);
                 final Rect ur = new Rect();
                 unlockBtn.getBoundsInScreen(ur);
                 final boolean autoReturn = p.getBoolean("auto_return", true);
                 final int unlockDelay = Math.max(delay, 25);
 
-                if (matchPubIp) {
+                if (tempActive || freeUnlock) {
+                    final String logPrefix = tempActive ? "限时自动解锁生效中，" : "不限IP自动解锁，";
+                    main.postDelayed(() -> performUnlockClick(ur, logPrefix, autoReturn), unlockDelay);
+                } else {
+                    // 仅开启了「同公网 IP 自动解锁」
                     String myIp = PublicIp.getCurrent(this);
                     if (!myIp.isEmpty()) {
                         finishIpCheckedUnlock(myIp, fullText, ipSummary, ur, autoReturn, unlockDelay);
                     } else {
-                        // 超过 5 分钟缓存过期且本次刚发起查询尚未返回：等异步查完 IP 再校验并点解锁，避免误拦
                         Watch.log(this, "等待本机公网IP刷新...");
                         PublicIp.refreshAsync(this, true, () -> {
                             String freshIp = PublicIp.getCurrent(AutoSelectService.this);
                             finishIpCheckedUnlock(freshIp, fullText, ipSummary, ur, autoReturn, 0);
                         });
                     }
-                } else {
-                    final String logPrefix = tempActive ? "限时自动解锁生效中，" : "";
-                    main.postDelayed(() -> performUnlockClick(ur, logPrefix, autoReturn), unlockDelay);
                 }
             }
         } catch (Throwable e) {
