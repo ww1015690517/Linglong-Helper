@@ -10,10 +10,14 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
+import android.text.InputType;
 import android.view.Gravity;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -28,6 +32,16 @@ public final class Main extends Activity {
     private SharedPreferences p;
     private LinearLayout box;
     private TextView status;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            refresh();
+            if (AutoSelectService.isTempUnlockActive(p)) {
+                uiHandler.postDelayed(this, 1000L);
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -53,7 +67,7 @@ public final class Main extends Activity {
         scroll.addView(box, new ScrollView.LayoutParams(-1, -2));
 
         TextView title = new TextView(this);
-        title.setText("玲珑助手 Plus 1.6");
+        title.setText("玲珑助手 Plus 1.7");
         title.setTextSize(21);
         title.setTextColor(INK);
         title.getPaint().setFakeBoldText(true);
@@ -79,7 +93,7 @@ public final class Main extends Activity {
         box.addView(swOn, slp);
 
         Switch swKa = new Switch(this);
-        swKa.setText("常驻防冻结（防澎湃 OS 后台冻结导致不弹）");
+        swKa.setText("常驻防冻结（防止系统后台冻结导致不弹）");
         swKa.setTextSize(14);
         swKa.setTextColor(INK);
         swKa.setChecked(p.getBoolean("keepalive", true));
@@ -158,6 +172,70 @@ public final class Main extends Activity {
         });
         box.addView(cbMatchPubIp, new LinearLayout.LayoutParams(-1, -2));
 
+        TextView tempTitle = label("限时自动解锁（支持加速器、流量不同IP情况，到期恢复手动）", 12, MUTED);
+        LinearLayout.LayoutParams ttlp = new LinearLayout.LayoutParams(-1, -2);
+        ttlp.topMargin = dp(8);
+        box.addView(tempTitle, ttlp);
+
+        LinearLayout tempRow = new LinearLayout(this);
+        tempRow.setOrientation(LinearLayout.HORIZONTAL);
+        tempRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(-1, dp(36));
+        trlp.topMargin = dp(6);
+        box.addView(tempRow, trlp);
+
+        EditText etMin = new EditText(this);
+        etMin.setSingleLine(true);
+        etMin.setInputType(InputType.TYPE_CLASS_NUMBER);
+        etMin.setGravity(Gravity.CENTER);
+        etMin.setTextSize(13);
+        etMin.setTextColor(INK);
+        etMin.setHint("分钟");
+        etMin.setText(String.valueOf(p.getInt("temp_minutes", 5)));
+        etMin.setPadding(dp(8), 0, dp(8), 0);
+        GradientDrawable mbg = new GradientDrawable();
+        mbg.setCornerRadius(dp(99));
+        mbg.setColor(0xfff7f9fc);
+        mbg.setStroke(dp(1), 0xffdbe3ee);
+        etMin.setBackground(mbg);
+        tempRow.addView(etMin, new LinearLayout.LayoutParams(dp(64), -1));
+
+        TextView unit = label(" 分钟", 12, MUTED);
+        tempRow.addView(unit, new LinearLayout.LayoutParams(-2, -2));
+
+        TextView bStart = pillBtn("开启限时", 0xffffffff, BLUE, 12, 36);
+        bStart.setOnClickListener(v -> {
+            String raw = etMin.getText() == null ? "" : etMin.getText().toString().trim();
+            int mins = 0;
+            try {
+                mins = Integer.parseInt(raw);
+            } catch (Throwable ignored) {
+            }
+            if (mins < 1 || mins > 1440) {
+                Toast.makeText(this, "请输入 1 ~ 1440 之间的分钟数", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            final int finalMins = mins;
+            new AlertDialog.Builder(this)
+                    .setTitle("安全提示")
+                    .setMessage("确认开启 " + finalMins + " 分钟限时自动解锁吗？\n\n倒计时内将跳过公网 IP 校验直接自动点击「解锁」（支持加速器、流量等不同 IP 情况），到期后自动恢复原设置。")
+                    .setPositiveButton("确认开启", (d, w) -> {
+                        p.edit().putInt("temp_minutes", finalMins).apply();
+                        startTempUnlock(finalMins);
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        });
+        LinearLayout.LayoutParams bslp = new LinearLayout.LayoutParams(0, -1, 1f);
+        bslp.leftMargin = dp(8);
+        tempRow.addView(bStart, bslp);
+
+        TextView bOff = pillBtn("立即停止", 0xffb91c1c, 0xfffee2e2, 12, 36);
+        bOff.setOnClickListener(v -> stopTempUnlock());
+        LinearLayout.LayoutParams bofflp = new LinearLayout.LayoutParams(0, -1, 1f);
+        bofflp.leftMargin = dp(8);
+        tempRow.addView(bOff, bofflp);
+
         CheckBox cbAutoReturn = new CheckBox(this);
         cbAutoReturn.setText("自动解锁后返回原界面 / 桌面");
         cbAutoReturn.setChecked(p.getBoolean("auto_return", true));
@@ -224,6 +302,34 @@ public final class Main extends Activity {
         KeepAliveService.sync(this);
         PublicIp.refreshAsync(this, false, this::refresh);
         refresh();
+        uiHandler.removeCallbacks(ticker);
+        if (AutoSelectService.isTempUnlockActive(p)) {
+            uiHandler.postDelayed(ticker, 1000L);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        uiHandler.removeCallbacks(ticker);
+    }
+
+    private void startTempUnlock(int minutes) {
+        long until = System.currentTimeMillis() + minutes * 60_000L;
+        p.edit().putLong("temp_unlock_until", until).apply();
+        Watch.log(this, "已开启限时自动解锁 (" + minutes + " 分钟)");
+        Toast.makeText(this, "已开启 " + minutes + " 分钟限时自动解锁", Toast.LENGTH_SHORT).show();
+        uiHandler.removeCallbacks(ticker);
+        uiHandler.postDelayed(ticker, 1000L);
+        refresh();
+    }
+
+    private void stopTempUnlock() {
+        p.edit().remove("temp_unlock_until").apply();
+        uiHandler.removeCallbacks(ticker);
+        Watch.log(this, "已关闭限时自动解锁");
+        Toast.makeText(this, "已关闭限时自动解锁", Toast.LENGTH_SHORT).show();
+        refresh();
     }
 
     private void addActionRow(String leftTxt, Runnable leftAct, String rightTxt, Runnable rightAct) {
@@ -268,6 +374,14 @@ public final class Main extends Activity {
         StringBuilder sb = new StringBuilder();
         String pubIp = PublicIp.getDisplayIp(this);
         boolean matchPubIp = p.getBoolean("match_pub_ip", true);
+        long remainMs = p.getLong("temp_unlock_until", 0L) - System.currentTimeMillis();
+        String tempStr;
+        if (remainMs > 0) {
+            long sec = (remainMs + 999) / 1000;
+            tempStr = (sec / 60) + "分" + (sec % 60) + "秒后自动关闭";
+        } else {
+            tempStr = "未开启";
+        }
         sb.append("助手开关：").append(on ? "开" : "关")
                 .append("  ·  监听服务：").append(Watch.connected ? "已连接" : "未连接")
                 .append("\n通知使用权：").append(granted ? "已授予" : "尚未授予")
@@ -276,6 +390,7 @@ public final class Main extends Activity {
                 .append("  ·  自动勾选无障碍：").append(AutoSelectService.connected ? "已开启" : "未开启")
                 .append("\n自动点解锁：").append(p.getBoolean("auto_unlock", false) ? "已开启" : "关闭")
                 .append("  ·  解锁后返回：").append(p.getBoolean("auto_return", true) ? "开" : "关")
+                .append("\n限时自动解锁：").append(tempStr)
                 .append("\n同公网IP放行：").append(matchPubIp ? "开" : "关")
                 .append("  ·  本机IP：").append(pubIp.isEmpty() ? "获取中…" : pubIp)
                 .append("\n目标应用：").append(targetPkg.isEmpty() ? "未找到" : targetPkg)
