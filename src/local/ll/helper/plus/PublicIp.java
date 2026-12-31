@@ -9,6 +9,8 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -28,7 +30,9 @@ public final class PublicIp {
 
     static volatile String cachedIp = "";
     static volatile long cachedAt = 0L;
-    private static volatile boolean fetching = false;
+    private static final Object LOCK = new Object();
+    private static boolean fetching = false;
+    private static final List<Runnable> WAITERS = new ArrayList<>();
 
     public static String getCurrent(Context ctx) {
         long now = SystemClock.elapsedRealtime();
@@ -62,8 +66,11 @@ public final class PublicIp {
             if (onDone != null) MAIN.post(onDone);
             return;
         }
-        if (fetching) return;
-        fetching = true;
+        synchronized (LOCK) {
+            if (onDone != null) WAITERS.add(onDone);
+            if (fetching) return;
+            fetching = true;
+        }
         final Context appCtx = ctx != null ? ctx.getApplicationContext() : null;
         EXEC.execute(() -> {
             try {
@@ -80,8 +87,15 @@ public final class PublicIp {
                     }
                 }
             } finally {
-                fetching = false;
-                if (onDone != null) MAIN.post(onDone);
+                List<Runnable> cbs;
+                synchronized (LOCK) {
+                    fetching = false;
+                    cbs = new ArrayList<>(WAITERS);
+                    WAITERS.clear();
+                }
+                for (Runnable cb : cbs) {
+                    MAIN.post(cb);
+                }
             }
         });
     }
