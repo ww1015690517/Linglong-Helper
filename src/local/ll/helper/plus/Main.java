@@ -133,57 +133,44 @@ public final class Main extends Activity {
         box.addView(pickRow, new LinearLayout.LayoutParams(-1, -2));
 
         CheckBox cbMatchPubIp = new CheckBox(this);
-        cbMatchPubIp.setText("仅同公网 IP 时自动解锁（路由器重拨自动同步）");
-        cbMatchPubIp.setChecked(p.getBoolean("match_pub_ip", true));
+        cbMatchPubIp.setText("同公网 IP 自动解锁（路由器重拨自动同步）");
+        cbMatchPubIp.setChecked(p.getBoolean("match_pub_ip", false));
         cbMatchPubIp.setOnCheckedChangeListener((b, c) -> {
             p.edit().putBoolean("match_pub_ip", c).apply();
             if (c) PublicIp.refreshAsync(this, true, this::refresh);
             refresh();
         });
-        LinearLayout.LayoutParams mplp = new LinearLayout.LayoutParams(-1, -2);
-        mplp.leftMargin = dp(22);
+        box.addView(cbMatchPubIp, new LinearLayout.LayoutParams(-1, -2));
 
         CheckBox cbAutoUnlock = new CheckBox(this);
-        cbAutoUnlock.setText("自动点击「解锁」（总开关，默认关闭）");
+        cbAutoUnlock.setText("不限 IP 自动解锁（高风险，默认关闭）");
         cbAutoUnlock.setTextColor(0xffb45309);
-        boolean initAutoUnlock = p.getBoolean("auto_unlock", false);
-        cbAutoUnlock.setChecked(initAutoUnlock);
-        cbMatchPubIp.setEnabled(initAutoUnlock);
-        cbMatchPubIp.setAlpha(initAutoUnlock ? 1f : 0.45f);
+        cbAutoUnlock.setChecked(p.getBoolean("auto_unlock", false));
         cbAutoUnlock.setOnCheckedChangeListener((b, c) -> {
             if (!c) {
                 p.edit().putBoolean("auto_unlock", false).apply();
-                cbMatchPubIp.setEnabled(false);
-                cbMatchPubIp.setAlpha(0.45f);
                 refresh();
                 return;
             }
             if (p.getBoolean("auto_unlock", false)) return;
             new AlertDialog.Builder(this)
                     .setTitle("安全提示")
-                    .setMessage("开启后，收到剑网3解锁弹窗时会自动点击「解锁」。建议保持下方「仅同公网 IP 时自动解锁」开启，确认开启吗？")
+                    .setMessage("开启后，收到任何 IP 的剑网3解锁弹窗都会直接自动点击「解锁」。若账号密码泄露，异地登录请求也可能被自动通过，确认开启吗？")
                     .setPositiveButton("确认开启", (d, w) -> {
                         p.edit().putBoolean("auto_unlock", true).apply();
-                        cbMatchPubIp.setEnabled(true);
-                        cbMatchPubIp.setAlpha(1f);
                         refresh();
                     })
                     .setNegativeButton("取消", (d, w) -> {
                         cbAutoUnlock.setChecked(false);
-                        cbMatchPubIp.setEnabled(false);
-                        cbMatchPubIp.setAlpha(0.45f);
                         refresh();
                     })
                     .setOnCancelListener(d -> {
                         cbAutoUnlock.setChecked(false);
-                        cbMatchPubIp.setEnabled(false);
-                        cbMatchPubIp.setAlpha(0.45f);
                         refresh();
                     })
                     .show();
         });
         box.addView(cbAutoUnlock, new LinearLayout.LayoutParams(-1, -2));
-        box.addView(cbMatchPubIp, mplp);
 
         TextView tempTitle = label("限时自动解锁（支持加速器、流量不同IP情况，到期恢复手动）", 12, MUTED);
         LinearLayout.LayoutParams ttlp = new LinearLayout.LayoutParams(-1, -2);
@@ -386,7 +373,7 @@ public final class Main extends Activity {
         String log = p.getString("log", "");
         StringBuilder sb = new StringBuilder();
         String pubIp = PublicIp.getDisplayIp(this);
-        boolean matchPubIp = p.getBoolean("match_pub_ip", true);
+        boolean matchPubIp = p.getBoolean("match_pub_ip", false);
         long remainMs = p.getLong("temp_unlock_until", 0L) - System.currentTimeMillis();
         String tempStr;
         if (remainMs > 0) {
@@ -401,11 +388,11 @@ public final class Main extends Activity {
                 .append("  ·  上层权限：").append(overlay ? "已开启" : "未开启")
                 .append("\n防冻结保活：").append(KeepAliveService.running ? "运行中" : "未运行")
                 .append("  ·  自动勾选无障碍：").append(AutoSelectService.connected ? "已开启" : "未开启")
-                .append("\n自动点解锁：").append(p.getBoolean("auto_unlock", false) ? "已开启" : "关闭")
+                .append("\n同公网IP自动解锁：").append(matchPubIp ? "已开启" : "关闭")
+                .append("  ·  本机IP：").append(pubIp.isEmpty() ? "获取中…" : pubIp)
+                .append("\n不限IP自动解锁：").append(p.getBoolean("auto_unlock", false) ? "已开启" : "关闭")
                 .append("  ·  解锁后返回：").append(p.getBoolean("auto_return", true) ? "开" : "关")
                 .append("\n限时自动解锁：").append(tempStr)
-                .append("\n同公网IP放行：").append(matchPubIp ? "开" : "关")
-                .append("  ·  本机IP：").append(pubIp.isEmpty() ? "获取中…" : pubIp)
                 .append("\n目标应用：").append(targetPkg.isEmpty() ? "未找到" : targetPkg)
                 .append("\n\n最近记录\n").append(log.isEmpty() ? "暂无" : log);
         status.setText(sb.toString());
