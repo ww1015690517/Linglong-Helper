@@ -44,7 +44,7 @@ def main():
     aligned_apk = BUILD / "aligned.apk"
     run([str(BT / "zipalign.exe"), "-f", "4", str(unsigned_apk), str(aligned_apk)])
 
-    out_apk = BUILD / "Linglong-Helper-1.6-debug.apk"
+    out_apk = BUILD / "Linglong-Helper-1.7-debug.apk"
     run([str(BT / "apksigner.bat"), "sign",
          "--ks", str(KEYSTORE),
          "--ks-type", "PKCS12",
