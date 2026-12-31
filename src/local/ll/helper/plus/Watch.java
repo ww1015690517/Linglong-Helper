@@ -32,6 +32,8 @@ public final class Watch extends NotificationListenerService {
     static volatile boolean connected = false;
     static volatile long last = 0L;
     static volatile String cachedPkg = "";
+    private static volatile String lastNotifKey = "";
+    private static volatile long lastNotifPostTime = 0L;
     private static final long PENDING_TTL_MS = 120_000L;
     private static volatile String pendingPkg = "";
     private static volatile String pendingKey = "";
@@ -220,10 +222,16 @@ public final class Watch extends NotificationListenerService {
             return;
         }
 
+        String key = sbn.getKey() != null ? sbn.getKey() : "";
+        long postTime = sbn.getPostTime();
+        if (!key.isEmpty() && key.equals(lastNotifKey) && postTime == lastNotifPostTime) {
+            return;
+        }
+
         KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
         if (km != null && km.isKeyguardLocked()) {
             pendingPkg = targetPkg;
-            pendingKey = sbn.getKey() != null ? sbn.getKey() : "";
+            pendingKey = key;
             pendingIntent = n.contentIntent;
             pendingAt = SystemClock.elapsedRealtime();
             registerUnlockReceiver();
@@ -233,8 +241,10 @@ public final class Watch extends NotificationListenerService {
 
         clearPending();
         long now = SystemClock.elapsedRealtime();
-        if (now - last < 2500L) return;
+        if (now - last < 4000L) return;
         last = now;
+        lastNotifKey = key;
+        lastNotifPostTime = postTime;
 
         log(this, "匹配到解锁请求");
         PublicIp.refreshAsync(this, false, null);
