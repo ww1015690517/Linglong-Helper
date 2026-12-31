@@ -149,23 +149,25 @@ public final class AutoSelectService extends AccessibilityService {
 
             if (autoUnlock && unlockBtn != null) {
                 boolean matchPubIp = !tempActive && p.getBoolean("match_pub_ip", true);
-                String myIp = matchPubIp ? PublicIp.getCurrent(this) : "";
-                boolean pubIpHit = matchPubIp && !myIp.isEmpty() && fullText.contains(myIp);
+                final Rect ur = new Rect();
+                unlockBtn.getBoundsInScreen(ur);
+                final boolean autoReturn = p.getBoolean("auto_return", true);
+                final int unlockDelay = Math.max(delay, 25);
 
-                if (matchPubIp && !pubIpHit) {
-                    String reason = myIp.isEmpty() ? "未获取到本机公网IP" : "本机=" + myIp;
-                    Watch.log(this, "IP未匹配，已拦截自动解锁 (" + reason + " | " + ipSummary + ")");
-                    PublicIp.refreshAsync(this, true, null);
-                    main.post(() -> Toast.makeText(getApplicationContext(),
-                            "请求IP与本机不一致，请手动核对！", Toast.LENGTH_LONG).show());
+                if (matchPubIp) {
+                    String myIp = PublicIp.getCurrent(this);
+                    if (!myIp.isEmpty()) {
+                        finishIpCheckedUnlock(myIp, fullText, ipSummary, ur, autoReturn, unlockDelay);
+                    } else {
+                        // 超过 5 分钟缓存过期且本次刚发起查询尚未返回：等异步查完 IP 再校验并点解锁，避免误拦
+                        Watch.log(this, "等待本机公网IP刷新...");
+                        PublicIp.refreshAsync(this, true, () -> {
+                            String freshIp = PublicIp.getCurrent(AutoSelectService.this);
+                            finishIpCheckedUnlock(freshIp, fullText, ipSummary, ur, autoReturn, 0);
+                        });
+                    }
                 } else {
-                    final Rect ur = new Rect();
-                    unlockBtn.getBoundsInScreen(ur);
-                    final String logPrefix = tempActive
-                            ? "限时自动解锁生效中，"
-                            : pubIpHit ? "同公网IP匹配(" + myIp + ")，" : "";
-                    final boolean autoReturn = p.getBoolean("auto_return", true);
-                    int unlockDelay = Math.max(delay, 25);
+                    final String logPrefix = tempActive ? "限时自动解锁生效中，" : "";
                     main.postDelayed(() -> performUnlockClick(ur, logPrefix, autoReturn), unlockDelay);
                 }
             }
@@ -176,6 +178,25 @@ public final class AutoSelectService extends AccessibilityService {
                 root.recycle();
             } catch (Throwable ignored) {
             }
+        }
+    }
+
+    private void finishIpCheckedUnlock(String myIp, String fullText, String ipSummary,
+                                       Rect ur, boolean autoReturn, int unlockDelay) {
+        boolean pubIpHit = !myIp.isEmpty() && fullText.contains(myIp);
+        if (!pubIpHit) {
+            String reason = myIp.isEmpty() ? "未获取到本机公网IP" : "本机=" + myIp;
+            Watch.log(this, "IP未匹配，已拦截自动解锁 (" + reason + " | " + ipSummary + ")");
+            PublicIp.refreshAsync(this, true, null);
+            main.post(() -> Toast.makeText(getApplicationContext(),
+                    "请求IP与本机不一致，请手动核对！", Toast.LENGTH_LONG).show());
+            return;
+        }
+        final String logPrefix = "同公网IP匹配(" + myIp + ")，";
+        if (unlockDelay <= 0) {
+            performUnlockClick(ur, logPrefix, autoReturn);
+        } else {
+            main.postDelayed(() -> performUnlockClick(ur, logPrefix, autoReturn), unlockDelay);
         }
     }
 
