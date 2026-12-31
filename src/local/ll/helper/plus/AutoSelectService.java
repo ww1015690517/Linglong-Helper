@@ -51,7 +51,8 @@ public final class AutoSelectService extends AccessibilityService {
         SharedPreferences p = getSharedPreferences(Watch.PREF, MODE_PRIVATE);
         boolean pickVault = p.getBoolean("pick_vault", true);
         boolean pickChat = p.getBoolean("pick_chat", true);
-        boolean autoUnlock = p.getBoolean("auto_unlock", false);
+        boolean tempActive = isTempUnlockActive(p);
+        boolean autoUnlock = tempActive || p.getBoolean("auto_unlock", false);
         if (!pickVault && !pickChat && !autoUnlock) return;
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -95,7 +96,8 @@ public final class AutoSelectService extends AccessibilityService {
         SharedPreferences p = getSharedPreferences(Watch.PREF, MODE_PRIVATE);
         boolean pickVault = p.getBoolean("pick_vault", true);
         boolean pickChat = p.getBoolean("pick_chat", true);
-        boolean autoUnlock = p.getBoolean("auto_unlock", false);
+        boolean tempActive = isTempUnlockActive(p);
+        boolean autoUnlock = tempActive || p.getBoolean("auto_unlock", false);
         if (!pickVault && !pickChat && !autoUnlock) return;
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -146,7 +148,7 @@ public final class AutoSelectService extends AccessibilityService {
             }
 
             if (autoUnlock && unlockBtn != null) {
-                boolean matchPubIp = p.getBoolean("match_pub_ip", true);
+                boolean matchPubIp = !tempActive && p.getBoolean("match_pub_ip", true);
                 String myIp = matchPubIp ? PublicIp.getCurrent(this) : "";
                 boolean pubIpHit = matchPubIp && !myIp.isEmpty() && fullText.contains(myIp);
 
@@ -159,7 +161,9 @@ public final class AutoSelectService extends AccessibilityService {
                 } else {
                     final Rect ur = new Rect();
                     unlockBtn.getBoundsInScreen(ur);
-                    final String logPrefix = pubIpHit ? "同公网IP匹配(" + myIp + ")，" : "";
+                    final String logPrefix = tempActive
+                            ? "限时自动解锁生效中，"
+                            : pubIpHit ? "同公网IP匹配(" + myIp + ")，" : "";
                     final boolean autoReturn = p.getBoolean("auto_return", true);
                     int unlockDelay = Math.max(delay, 25);
                     main.postDelayed(() -> performUnlockClick(ur, logPrefix, autoReturn), unlockDelay);
@@ -314,6 +318,10 @@ public final class AutoSelectService extends AccessibilityService {
             cur = cur.getParent();
         }
         return false;
+    }
+
+    static boolean isTempUnlockActive(SharedPreferences p) {
+        return p != null && System.currentTimeMillis() < p.getLong("temp_unlock_until", 0L);
     }
 
     private static boolean hasIpData(String fullText) {
