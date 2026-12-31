@@ -132,45 +132,58 @@ public final class Main extends Activity {
         pickRow.addView(cbChat, new LinearLayout.LayoutParams(0, -2, 1f));
         box.addView(pickRow, new LinearLayout.LayoutParams(-1, -2));
 
-        CheckBox cbAutoUnlock = new CheckBox(this);
-        cbAutoUnlock.setText("自动点击「解锁」（默认关闭，请谨慎开启）");
-        cbAutoUnlock.setTextColor(0xffb45309);
-        cbAutoUnlock.setChecked(p.getBoolean("auto_unlock", false));
-        cbAutoUnlock.setOnCheckedChangeListener((b, c) -> {
-            if (!c) {
-                p.edit().putBoolean("auto_unlock", false).apply();
-                refresh();
-                return;
-            }
-            if (p.getBoolean("auto_unlock", false)) return;
-            new AlertDialog.Builder(this)
-                    .setTitle("安全提示")
-                    .setMessage("开启后，收到剑网3解锁弹窗时会自动点击「解锁」。若账号密码泄露，他人登录请求也可能被自动通过，确认开启吗？")
-                    .setPositiveButton("确认开启", (d, w) -> {
-                        p.edit().putBoolean("auto_unlock", true).apply();
-                        refresh();
-                    })
-                    .setNegativeButton("取消", (d, w) -> {
-                        cbAutoUnlock.setChecked(false);
-                        refresh();
-                    })
-                    .setOnCancelListener(d -> {
-                        cbAutoUnlock.setChecked(false);
-                        refresh();
-                    })
-                    .show();
-        });
-        box.addView(cbAutoUnlock, new LinearLayout.LayoutParams(-1, -2));
-
         CheckBox cbMatchPubIp = new CheckBox(this);
-        cbMatchPubIp.setText("同公网 IP 自动放行（路由器重拨自动同步）");
+        cbMatchPubIp.setText("仅同公网 IP 时自动解锁（路由器重拨自动同步）");
         cbMatchPubIp.setChecked(p.getBoolean("match_pub_ip", true));
         cbMatchPubIp.setOnCheckedChangeListener((b, c) -> {
             p.edit().putBoolean("match_pub_ip", c).apply();
             if (c) PublicIp.refreshAsync(this, true, this::refresh);
             refresh();
         });
-        box.addView(cbMatchPubIp, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams mplp = new LinearLayout.LayoutParams(-1, -2);
+        mplp.leftMargin = dp(22);
+
+        CheckBox cbAutoUnlock = new CheckBox(this);
+        cbAutoUnlock.setText("自动点击「解锁」（总开关，默认关闭）");
+        cbAutoUnlock.setTextColor(0xffb45309);
+        boolean initAutoUnlock = p.getBoolean("auto_unlock", false);
+        cbAutoUnlock.setChecked(initAutoUnlock);
+        cbMatchPubIp.setEnabled(initAutoUnlock);
+        cbMatchPubIp.setAlpha(initAutoUnlock ? 1f : 0.45f);
+        cbAutoUnlock.setOnCheckedChangeListener((b, c) -> {
+            if (!c) {
+                p.edit().putBoolean("auto_unlock", false).apply();
+                cbMatchPubIp.setEnabled(false);
+                cbMatchPubIp.setAlpha(0.45f);
+                refresh();
+                return;
+            }
+            if (p.getBoolean("auto_unlock", false)) return;
+            new AlertDialog.Builder(this)
+                    .setTitle("安全提示")
+                    .setMessage("开启后，收到剑网3解锁弹窗时会自动点击「解锁」。建议保持下方「仅同公网 IP 时自动解锁」开启，确认开启吗？")
+                    .setPositiveButton("确认开启", (d, w) -> {
+                        p.edit().putBoolean("auto_unlock", true).apply();
+                        cbMatchPubIp.setEnabled(true);
+                        cbMatchPubIp.setAlpha(1f);
+                        refresh();
+                    })
+                    .setNegativeButton("取消", (d, w) -> {
+                        cbAutoUnlock.setChecked(false);
+                        cbMatchPubIp.setEnabled(false);
+                        cbMatchPubIp.setAlpha(0.45f);
+                        refresh();
+                    })
+                    .setOnCancelListener(d -> {
+                        cbAutoUnlock.setChecked(false);
+                        cbMatchPubIp.setEnabled(false);
+                        cbMatchPubIp.setAlpha(0.45f);
+                        refresh();
+                    })
+                    .show();
+        });
+        box.addView(cbAutoUnlock, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(cbMatchPubIp, mplp);
 
         TextView tempTitle = label("限时自动解锁（支持加速器、流量不同IP情况，到期恢复手动）", 12, MUTED);
         LinearLayout.LayoutParams ttlp = new LinearLayout.LayoutParams(-1, -2);
