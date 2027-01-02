@@ -76,13 +76,13 @@ public final class AutoSelectService extends AccessibilityService {
             if (dialogHandled || scheduled) return;
             if (now - lastHandledAt < 2000L) return;
 
-            // 若弹窗内容（包含请求IP数值及待勾选按钮）已就绪，短等 80ms 避开弹窗入场动画首帧；否则等 120ms 再复查
+            // 若弹窗内容（包含请求IP数值及待勾选按钮）已就绪，等 220ms 确保弹窗入场动画与初始状态重置完毕再点仓库锁；否则等 160ms 再复查
             String fullText = collectDialogText(root);
             boolean hasOpts = (!pickVault || findExactText(root, "仓库锁") != null)
                     && (!pickChat || findExactText(root, "聊天锁") != null);
             boolean ready = hasOpts && (!autoUnlock || hasIpData(fullText));
             scheduled = true;
-            main.postDelayed(this::processDialog, ready ? 80L : 140L);
+            main.postDelayed(this::processDialog, ready ? 220L : 160L);
         } catch (Throwable e) {
             Watch.log(this, "自动勾选检测异常: " + e.getClass().getSimpleName());
         } finally {
@@ -131,14 +131,14 @@ public final class AutoSelectService extends AccessibilityService {
             String fullText = collectDialogText(root);
             String ipSummary = extractIpSummary(fullText);
 
-            int delay = 0;
+            int delay = 20;
 
             if (vaultNode != null) {
                 if (isAlreadySelected(vaultNode)) {
                     Watch.log(this, "仓库锁已处于选中状态，跳过");
                 } else {
                     clickOrTap("仓库锁", vaultNode, delay);
-                    delay += 25;
+                    delay += 45;
                 }
             }
 
@@ -147,7 +147,7 @@ public final class AutoSelectService extends AccessibilityService {
                     Watch.log(this, "聊天锁已处于选中状态，跳过");
                 } else {
                     clickOrTap("聊天锁", chatNode, delay);
-                    delay += 25;
+                    delay += 45;
                 }
             }
 
@@ -155,7 +155,7 @@ public final class AutoSelectService extends AccessibilityService {
                 final Rect ur = new Rect();
                 unlockBtn.getBoundsInScreen(ur);
                 final boolean autoReturn = p.getBoolean("auto_return", true);
-                final int unlockDelay = Math.max(delay, 25);
+                final int unlockDelay = Math.max(delay + 20, 60);
 
                 if (tempActive || freeUnlock) {
                     final String logPrefix = tempActive ? "限时自动解锁生效中，" : "不限IP自动解锁，";
